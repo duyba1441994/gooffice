@@ -12,6 +12,16 @@ name: Signing quick test
 
 on:
   workflow_dispatch:
+  push:
+    # GitHub only dispatches workflows that exist on the default branch, and
+    # this one is introduced on a feature branch: run it on every push that
+    # touches the signing pipeline itself, wherever that push lands.
+    paths:
+      - '.github/workflows/signing-quicktest.yml'
+      - 'scripts/prepare-signing.ps1'
+      - 'scripts/sign-msi.ps1'
+      - 'scripts/verify-signatures.ps1'
+      - 'patches/0028-gooffice-signing-tool-overrides.patch'
 
 jobs:
   quicktest:
