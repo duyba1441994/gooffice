@@ -1,0 +1,125 @@
+name: Signing diagnostics
+
+# Temporary: prepare-signing.ps1 hung silently on a runner before its first
+# output. Runs each of its operations on its own job with a short timeout, so
+# the job(s) that time out show exactly which operation blocks.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/signing-diag.yml'
+
+jobs:
+  phase:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [find-tool, new-cert, import-root-user, import-publisher-user, import-root-machine, sign-no-ts, sign-ts, verify-sig]
+    steps:
+      - name: phase ${{ matrix.phase }}
+        shell: powershell
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $phase = '${{ matrix.phase }}'
+          $dir = Join-Path $env:RUNNER_TEMP 'diag'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          "user=$env:USERNAME elevated=$(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+
+          function Find-Tool {
+            $sdkBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+            'find: scanning'
+            $all = @(Get-ChildItem $sdkBin -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue)
+            "find: $($all.Count) signtool.exe found"
+            $all | ForEach-Object { "find: $($_.FullName) size=$($_.Length) attrs=$($_.Attributes)" }
+            $tool = $all | Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+            "find: chosen $($tool.FullName)"
+            Copy-Item $tool.FullName "$dir\signtool.exe" -Force
+            'find: copied'
+            return "$dir\signtool.exe"
+          }
+
+          function New-TestPfx {
+            'cert: New-SelfSignedCertificate'
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=GoOffice CI Test Signing' `
+                -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable -KeyLength 2048 `
+                -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(3)
+            "cert: created $($cert.Thumbprint)"
+            'cert: Export-PfxCertificate'
+            Export-PfxCertificate -Cert $cert -FilePath "$dir\test.pfx" -Password (ConvertTo-SecureString 'pw' -AsPlainText -Force) | Out-Null
+            'cert: pfx exported'
+            'cert: Export-Certificate'
+            Export-Certificate -Cert $cert -FilePath "$dir\test.cer" -Type CERT | Out-Null
+            'cert: cer exported'
+            'cert: Remove-Item from CurrentUser\My'
+            Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)"
+            'cert: removed from My'
+            return $cert
+          }
+
+          function Sign-Probe([string]$signtool, [switch]$Timestamp) {
+            $probe = Join-Path $dir "probe.exe"
+            Copy-Item (Join-Path $env:SystemRoot 'System32\whoami.exe') $probe -Force
+            $a = @('sign', '/fd', 'SHA256', '/f', "$dir\test.pfx", '/p', 'pw')
+            if ($Timestamp) { $a += @('/tr', 'http://timestamp.digicert.com', '/td', 'SHA256') }
+            "sign: invoking signtool (timestamp=$Timestamp)"
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            & $signtool @a $probe
+            "sign: exit=$LASTEXITCODE after $([int]$sw.Elapsed.TotalSeconds)s"
+          }
+
+          switch ($phase) {
+            'find-tool' {
+              $signtool = Find-Tool
+              'run: signtool /?'
+              & $signtool /? 2>&1 | Select-Object -First 2
+              "run: exit=$LASTEXITCODE"
+            }
+            'new-cert' { [void](New-TestPfx) }
+            'import-root-user' {
+              [void](New-TestPfx)
+              'import: CurrentUser\Root'
+              Import-Certificate -FilePath "$dir\test.cer" -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+              'import: done'
+            }
+            'import-publisher-user' {
+              [void](New-TestPfx)
+              'import: CurrentUser\TrustedPublisher'
+              Import-Certificate -FilePath "$dir\test.cer" -CertStoreLocation 'Cert:\CurrentUser\TrustedPublisher' | Out-Null
+              'import: done'
+            }
+            'import-root-machine' {
+              [void](New-TestPfx)
+              'import: LocalMachine\Root'
+              Import-Certificate -FilePath "$dir\test.cer" -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
+              'import: done'
+            }
+            'sign-no-ts' {
+              $signtool = Find-Tool
+              [void](New-TestPfx)
+              Sign-Probe $signtool
+            }
+            'sign-ts' {
+              $signtool = Find-Tool
+              [void](New-TestPfx)
+              Sign-Probe $signtool -Timestamp
+            }
+            'verify-sig' {
+              $signtool = Find-Tool
+              [void](New-TestPfx)
+              'import: LocalMachine\Root + TrustedPublisher'
+              Import-Certificate -FilePath "$dir\test.cer" -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
+              Import-Certificate -FilePath "$dir\test.cer" -CertStoreLocation 'Cert:\LocalMachine\TrustedPublisher' | Out-Null
+              Sign-Probe $signtool -Timestamp
+              'verify: Get-AuthenticodeSignature'
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              $state = Get-AuthenticodeSignature -LiteralPath "$dir\probe.exe"
+              "verify: status=$($state.Status) after $([int]$sw.Elapsed.TotalSeconds)s"
+              'verify: signtool verify /pa /v'
+              & $signtool verify /pa /v "$dir\probe.exe" 2>&1 | Select-Object -Last 4
+              "verify: exit=$LASTEXITCODE"
+            }
+          }
+          "PHASE $phase COMPLETED"
