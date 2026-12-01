@@ -1,0 +1,35 @@
+diff --git a/postprocess/signing/signing.pl b/postprocess/signing/signing.pl
+index 7d18de8..d15a0ad 100644
+--- a/postprocess/signing/signing.pl
++++ b/postprocess/signing/signing.pl
+@@ -23,7 +23,9 @@ use strict;
+ use Getopt::Long;
+ 
+ my $debug = 0;
+-my $max_files = 400;          # sign $max_files with one command line
++# 400 files per command line can exceed cmd.exe's 8191 character limit with
++# long installation paths; SIGNTOOL_MAX_FILES lowers it
++my $max_files = ($ENV{SIGNTOOL_MAX_FILES} or 400);   # sign $max_files with one command line
+ 
+ #### globals #####
+ my $myname      = "";
+@@ -36,7 +38,10 @@ my $opt_pass    = "";         # password for signing
+ my $opt_pfxfile = "";         # Personal Information Exchange file
+ my $opt_timestamp_url = "";   # timestamp url
+ my %exclude_files = ();       # list of not signable dll and exe files
+-my $signtool    = "signtool.exe sign";
++# SIGNTOOL names the signing command (full path when signtool.exe is not on
++# PATH); SIGNTOOL_ARGS adds arguments such as "/sha1 <thumbprint>" for keys
++# kept in a certificate store or cloud KSP rather than in a PFX file
++my $signtool    = ($ENV{SIGNTOOL} or "signtool.exe sign");
+ my @args        = ();
+ my @files_to_sign = ();
+ 
+@@ -152,6 +157,7 @@ sub sign_files      #09.07.2007 10:36
+     $commandline_base .= " -p $opt_pass" if ($opt_pass ne "");
+     $commandline_base .= " -tr $opt_timestamp_url" if ($opt_timestamp_url ne "");
+     $commandline_base .= " -d \"$opt_desc\"" if ($opt_desc ne "");
++    $commandline_base .= " $ENV{SIGNTOOL_ARGS}" if ($ENV{SIGNTOOL_ARGS});
+ 
+     # Here switch between:
+     # one command line for multiple files (all doesn't work, too much) / for each file one command line

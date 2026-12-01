@@ -1,0 +1,177 @@
+name: Signing quick test
+
+# Fast check of the Windows code-signing pipeline (a few minutes) without
+# building LibreOffice. Exercises, in the order of the real build:
+#   1. scripts/prepare-signing.ps1 with a self-signed test certificate
+#   2. LibreOffice's signing.pl with patch 0028, driven exactly like
+#      postprocess/CustomTarget_signing.mk does: native GNU make -> MSYS2 sh
+#      -> Strawberry Perl -> cmd.exe -> signtool.exe
+#   3. on a real MSI package: sign, rewrite it (as the wizard localization
+#      does), sign again, verify, and scan the DLLs it embeds
+# Signatures made here are trusted only on the runner.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  quicktest:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare code signing (self-signed test certificate)
+        shell: powershell
+        run: ./scripts/prepare-signing.ps1 -Mode test
+
+      - name: Install the build's GNU make and Strawberry Perl
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dl = "$env:RUNNER_TEMP\dl"
+          New-Item -ItemType Directory -Force -Path $dl, "$env:USERPROFILE\bin", "$env:USERPROFILE\lo" | Out-Null
+          Invoke-WebRequest 'https://dev-www.libreoffice.org/bin/cygwin/make-4.2.1-msvc.exe' -OutFile "$dl\make.exe"
+          Invoke-WebRequest 'https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54001_64bit_UCRT/strawberry-perl-5.40.0.1-64bit-portable.zip' -OutFile "$dl\strawberry.zip"
+          Copy-Item "$dl\make.exe" "$env:USERPROFILE\bin\make.exe"
+          Expand-Archive "$dl\strawberry.zip" "$env:USERPROFILE\lo\spp" -Force
+          if (-not (Test-Path 'C:\msys64\usr\bin\sh.exe')) { throw 'C:\msys64\usr\bin\sh.exe is missing on this image' }
+          & "$env:USERPROFILE\lo\spp\perl\bin\perl.exe" -v | Select-Object -First 2
+          & "$env:USERPROFILE\bin\make.exe" --version | Select-Object -First 1
+
+      - name: Lay out sample binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $t = "$env:RUNNER_TEMP\signtest"
+          $program = "$t\instdir\program"
+          New-Item -ItemType Directory -Force -Path $program, "$program\python" | Out-Null
+          $sys = "$env:SystemRoot\System32"
+          Copy-Item "$sys\whoami.exe", "$sys\notepad.exe", "$sys\hostname.exe" $program
+          Copy-Item "$sys\kernel32.dll", "$sys\user32.dll", "$sys\advapi32.dll", "$sys\version.dll" $program
+          Copy-Item "$sys\version.dll" "$program\excluded.dll"
+          Copy-Item "$sys\version.dll" "$program\python\"
+          Set-Content -Path "$t\excluded.txt" -Value 'excluded.dll' -Encoding ASCII
+
+      - name: Fetch LibreOffice's signing script, apply patch 0028, write the makefile
+        shell: bash
+        run: |
+          set -e
+          cd "$RUNNER_TEMP/signtest"
+          mkdir -p postprocess/signing
+          curl -sfL "https://raw.githubusercontent.com/LibreOffice/core/libreoffice-26.8.2.2/postprocess/signing/signing.pl" -o postprocess/signing/signing.pl
+          git -c core.autocrlf=false apply --ignore-whitespace "$GITHUB_WORKSPACE/patches/0028-gooffice-signing-tool-overrides.patch"
+          echo "SIGNTOOL mentions after patch: $(grep -c SIGNTOOL postprocess/signing/signing.pl)"
+          # mirrors the recipe of postprocess/CustomTarget_signing.mk
+          {
+            printf 'PERL ?= perl\n'
+            printf 'INSTDIR ?= instdir\n'
+            printf 'SRCDIR ?= .\n'
+            printf 'PFXFILE ?=\n'
+            printf 'PFXPASSWORD ?=\n'
+            printf 'TIMESTAMPURL ?= "http://timestamp.globalsign.com/scripts/timestamp.dll"\n'
+            printf '\n.PHONY: signing.done\nsigning.done:\n'
+            printf '\t$(PERL) $(SRCDIR)/postprocess/signing/signing.pl \\\n'
+            printf '\t\t\t-e excluded.txt \\\n'
+            printf '\t\t\t-l signing_log.txt \\\n'
+            printf '\t\t\t$(if $(PFXFILE),-f $(PFXFILE)) \\\n'
+            printf '\t\t\t$(if $(PFXPASSWORD),-p $(PFXPASSWORD)) \\\n'
+            printf '\t\t\t$(if $(TIMESTAMPURL),-t $(TIMESTAMPURL)) \\\n'
+            printf '\t\t\t$(INSTDIR)/program/*.dll \\\n'
+            printf '\t\t\t$(INSTDIR)/program/*.exe \\\n'
+            printf '\t\t\t$(INSTDIR)/program/python/*.dll \\\n'
+            printf '\t&& touch $@\n'
+          } > signtest.mk
+          cat -A signtest.mk | tail -12
+
+      - name: Sign through make, sh, Perl and signtool the way the build does
+        shell: cmd
+        run: |
+          cd /d "%RUNNER_TEMP%\signtest"
+          rem same PATH order as the build step of build.yml
+          set PATH=%USERPROFILE%\bin;%USERPROFILE%\lo\spp\perl\bin;%PATH%;C:\msys64\usr\bin;C:\msys64\bin
+          where make
+          where sh
+          where perl
+          make -f signtest.mk SRCDIR=/d/a/_temp/signtest INSTDIR=/d/a/_temp/signtest/instdir
+          if errorlevel 1 exit /b 1
+          type signing_log.txt
+
+      - name: Assert the binaries are signed and timestamped
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = "$env:RUNNER_TEMP\quicktest-binaries.json"
+          ./scripts/verify-signatures.ps1 -Instdir "$env:RUNNER_TEMP\signtest\instdir" -ReportPath $report
+          $r = Get-Content $report -Raw | ConvertFrom-Json
+          # 3 exe + 4 dll in program (excluded.dll among them) + 1 dll in program\python
+          if ($r.instdir.total -ne 8) { throw "expected 8 PE images in the sample tree, got $($r.instdir.total)" }
+          if ($r.instdir.valid -ne 7) { throw "expected 7 signed images, got $($r.instdir.valid)" }
+          if (@($r.instdir.unsigned).Count -ne 1 -or $r.instdir.unsigned[0] -ne 'program\excluded.dll') {
+            throw "only program\excluded.dll may be unsigned, got: $($r.instdir.unsigned -join ', ')"
+          }
+          if (@($r.signers).Count -ne 1 -or $r.signers[0] -notmatch 'GoOffice CI Test Signing') {
+            throw "unexpected signer: $($r.signers -join ', ')"
+          }
+          $signtool = "$env:GOOFFICE_SIGN_DIR\signtool.exe"
+          $timestamped = 0
+          Get-ChildItem "$env:RUNNER_TEMP\signtest\instdir" -Recurse -Include *.exe, *.dll | ForEach-Object {
+            $text = & $signtool verify /pa /v $_.FullName 2>&1 | Out-String
+            if ($text -match 'The signature is timestamped') { $timestamped++ }
+          }
+          if ($timestamped -ne 7) { throw "expected 7 timestamped signatures, got $timestamped" }
+          Write-Host 'Binaries OK: 7 signed and timestamped, 1 excluded as intended.'
+
+      - name: Sign, rewrite and re-sign a real MSI package
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = "$env:RUNNER_TEMP\quicktest.msi"
+          $reports = "$env:RUNNER_TEMP\quicktest-reports"
+          New-Item -ItemType Directory -Force -Path $reports | Out-Null
+          if (-not (Test-Path $msi)) {
+            & curl.exe -fsSL --retry 3 -o $msi 'https://github.com/duyba1441994/gooffice/releases/download/v1.1.0/GoOffice_1.0.0.0_Win_x86-64_en-US_vi.msi'
+            if ($LASTEXITCODE -ne 0) { throw 'MSI download failed' }
+          }
+
+          # 1. the package as a build without signing leaves it
+          ./scripts/verify-signatures.ps1 -Msi $msi -ReportPath "$reports\1-unsigned.json"
+          $r = Get-Content "$reports\1-unsigned.json" -Raw | ConvertFrom-Json
+          if ($r.msi_packages[0].status -ne 'NotSigned') { throw "expected the package unsigned, got $($r.msi_packages[0].status)" }
+          if ($r.msi_binary_table.total -ne 9) { throw "expected 9 embedded DLLs, got $($r.msi_binary_table.total)" }
+
+          # 2. the build's own package signing (instsetoo_native/CustomTarget_install.mk)
+          $perl = "$env:USERPROFILE\lo\spp\perl\bin\perl.exe"
+          & $perl "$env:RUNNER_TEMP\signtest\postprocess\signing\signing.pl" -l "$env:RUNNER_TEMP\quicktest-msi-signing.log" `
+              -f $env:PFXFILE -p $env:PFXPASSWORD -t $env:TIMESTAMPURL -d "GoOffice quicktest" $msi
+          if ($LASTEXITCODE -ne 0) { throw "signing.pl failed on the package (exit $LASTEXITCODE)" }
+          if ((Get-AuthenticodeSignature -LiteralPath $msi).Status -ne 'Valid') { throw 'package not Valid after the build-style signing' }
+
+          # 3. rewrite a table, as the wizard localization does after the build
+          $inst = New-Object -ComObject WindowsInstaller.Installer
+          $db = $inst.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $inst, @($msi, 1))
+          $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("UPDATE ``Property`` SET ``Value``='Signing quick test' WHERE ``Property``='ARPCOMMENTS'"))
+          $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+          $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+          $db.GetType().InvokeMember('Commit', 'InvokeMethod', $null, $db, $null) | Out-Null
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($inst)
+          $stale = (Get-AuthenticodeSignature -LiteralPath $msi).Status
+          if ($stale -eq 'Valid') { throw 'rewriting the package left its signature Valid, so the re-sign test proves nothing' }
+          Write-Host "After the rewrite the signature reads: $stale"
+
+          # 4. the final signing step of build.yml
+          ./scripts/sign-msi.ps1 -Path $msi
+          ./scripts/verify-signatures.ps1 -Msi $msi -ReportPath "$reports\4-final.json"
+          Write-Host 'Package OK: signed, invalidated by a rewrite, signed again.'
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-quicktest-reports
+          path: |
+            ${{ runner.temp }}/quicktest-*.json
+            ${{ runner.temp }}/quicktest-reports/*.json
+            ${{ runner.temp }}/quicktest-msi-signing.log
+          if-no-files-found: warn
