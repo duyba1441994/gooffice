@@ -246,6 +246,8 @@ jobs:
       - name: Prepare code signing
         if: startsWith(matrix.platform, 'win-') && env.SIGNING_MODE != 'off'
         shell: powershell
+        # seconds in practice; a hang here must not eat the build's time box
+        timeout-minutes: 10
         run: ./scripts/prepare-signing.ps1 -Mode $env:SIGNING_MODE
 
       # ---------- ccache ----------

@@ -35,6 +35,7 @@ $sdkTool = Get-ChildItem $sdkBin -Recurse -Filter signtool.exe -ErrorAction Sile
 if (-not $sdkTool) { throw "signtool.exe not found under $sdkBin" }
 $signtool = Join-Path $signDir 'signtool.exe'
 Copy-Item $sdkTool.FullName $signtool -Force
+Write-Host "signtool: $($sdkTool.FullName)"
 
 $timestampUrl = if ($env:CODESIGN_TIMESTAMP_URL) { $env:CODESIGN_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
 $extraArgs = ''
@@ -50,13 +51,21 @@ if ($Mode -eq 'test') {
         -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(3)
     $secure = ConvertTo-SecureString $password -AsPlainText -Force
     Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $secure | Out-Null
+    Write-Host 'Test certificate created and exported.'
     # Trust the test root on this ephemeral runner so that signature checks
     # below and in verify-signatures.ps1 report "Valid" instead of untrusted.
+    # Deliberately the machine store: importing a root into the user store
+    # raises a confirmation dialog that never appears, nor returns, in the
+    # runner's session.
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $isAdmin = (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $isAdmin) { throw 'test mode needs an administrator account to trust the test root' }
     $cer = Join-Path $signDir 'test.cer'
     Export-Certificate -Cert $cert -FilePath $cer -Type CERT | Out-Null
     foreach ($store in 'Root', 'TrustedPublisher') {
-        Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\CurrentUser\$store" | Out-Null
+        Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null
     }
+    Write-Host 'Test root trusted in the machine store.'
     # Sign with the PFX only, exactly like a real build.
     Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)"
     Write-Host 'Using a self-signed TEST certificate: signatures are not trusted outside this runner.'
