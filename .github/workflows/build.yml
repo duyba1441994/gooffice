@@ -121,7 +121,9 @@ jobs:
             "$GITHUB_WORKSPACE/patches/0024-win-joblimiter-release-race.patch" \
             "$GITHUB_WORKSPACE/patches/0025-win-sellang-default-vi-langpack.patch" \
             "$GITHUB_WORKSPACE/patches/0026-gooffice-vi-factory-uinames.patch" \
-            "$GITHUB_WORKSPACE/patches/0027-gooffice-vi-app-shortcut-names.patch"
+            "$GITHUB_WORKSPACE/patches/0027-gooffice-vi-app-shortcut-names.patch" \
+            "$GITHUB_WORKSPACE/patches/0029-gooffice-default-ui-vietnamese.patch" \
+            "$GITHUB_WORKSPACE/patches/0030-gooffice-deb-meta-depends-vi.patch"
           # Vietnamese translation fixes, applied inside the translations repo:
           # upstream vi .po has many fuzzy/empty entries, which the build
           # silently replaces with English (half-English menus/toolbars).
@@ -503,12 +505,34 @@ jobs:
           esac
           ls -lh "$RUNNER_TEMP/out"
 
+      - name: Add Recommends to Linux meta deb
+        if: startsWith(matrix.platform, 'linux-')
+        shell: bash
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/deb-set-recommends.sh" "$RUNNER_TEMP/out"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: GoOffice-${{ matrix.platform }}
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
+
+      - name: Verify Linux meta deb deps and Vietnamese UI
+        if: startsWith(matrix.platform, 'linux-')
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          sudo apt-get install -y -qq xvfb openbox xdotool scrot strace x11-utils tesseract-ocr tesseract-ocr-vie
+          bash "$GITHUB_WORKSPACE/scripts/verify-deb-meta-vi.sh" "$RUNNER_TEMP/out" "$RUNNER_TEMP/verify"
+
+      - name: Upload Linux deb verification report
+        if: always() && startsWith(matrix.platform, 'linux-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-${{ matrix.platform }}
+          path: ${{ runner.temp }}/verify/*
+          if-no-files-found: ignore
 
       - name: Upload build log on failure
         if: failure()

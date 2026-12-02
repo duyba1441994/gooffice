@@ -1,0 +1,12 @@
+diff --git a/officecfg/registry/schema/org/openoffice/Office/Linguistic.xcs b/officecfg/registry/schema/org/openoffice/Office/Linguistic.xcs
+--- a/officecfg/registry/schema/org/openoffice/Office/Linguistic.xcs
++++ b/officecfg/registry/schema/org/openoffice/Office/Linguistic.xcs
+@@ -143,7 +143,7 @@
+           <desc>Specifies the UI language. An empty string means: use the
+           desktop's UI language if possible.</desc>
+         </info>
+-        <value/>
++        <value>vi</value>
+       </prop>
+       <prop oor:name="IsIgnoreControlCharacters" oor:type="xs:boolean" oor:nillable="false">
+         <info>
