@@ -72,9 +72,12 @@ jobs:
           curl -sfL "https://raw.githubusercontent.com/LibreOffice/core/libreoffice-26.8.2.2/postprocess/signing/signing.pl" -o postprocess/signing/signing.pl
           git -c core.autocrlf=false apply --ignore-whitespace "$GITHUB_WORKSPACE/patches/0028-gooffice-signing-tool-overrides.patch"
           echo "SIGNTOOL mentions after patch: $(grep -c SIGNTOOL postprocess/signing/signing.pl)"
-          # mirrors the recipe of postprocess/CustomTarget_signing.mk
+          # mirrors the recipe of postprocess/CustomTarget_signing.mk. PERL is
+          # the build's Strawberry Perl by absolute path, as config_host.mk
+          # records it: a bare "perl" lets the shell pick an MSYS Perl, which
+          # takes POSIX paths and runs pipes through sh instead of cmd.exe.
           {
-            printf 'PERL ?= perl\n'
+            printf 'PERL ?= C:/Users/runneradmin/lo/spp/perl/bin/perl.exe\n'
             printf 'INSTDIR ?= instdir\n'
             printf 'SRCDIR ?= .\n'
             printf 'PFXFILE ?=\n'

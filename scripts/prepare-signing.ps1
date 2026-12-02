@@ -80,9 +80,16 @@ if ($Mode -eq 'test') {
     Write-Host 'Using the code signing key installed in a certificate store on the runner.'
 }
 
-# Probe: one small file must sign and verify before the build starts.
-$probe = Join-Path $signDir 'probe.exe'
-Copy-Item (Join-Path $env:SystemRoot 'System32\whoami.exe') $probe -Force
+# Probe: one small file must be signed, under the expected certificate, before
+# the build starts. The probe is compiled here so that it is unsigned to begin
+# with (a copy of a Windows component would carry a valid catalog signature).
+$probe = Join-Path $signDir 'probe.dll'
+Add-Type -TypeDefinition 'public class GoOfficeSigningProbe { }' -OutputAssembly $probe | Out-Null
+$expectedThumbprint = ''
+if ($pfx) {
+    $probeCert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfx, $password)
+    $expectedThumbprint = $probeCert.Thumbprint
+}
 $probeArgs = @('sign', '/fd', 'SHA256', '/td', 'SHA256', '/tr', $timestampUrl)
 if ($extraArgs) {
     $probeArgs += $extraArgs -split '\s+'
@@ -94,6 +101,9 @@ if ($LASTEXITCODE -ne 0) { throw "signtool failed to sign the probe file (exit $
 $probeState = Get-AuthenticodeSignature -LiteralPath $probe
 if ($probeState.Status -ne 'Valid') {
     throw "probe signature is '$($probeState.Status)': $($probeState.StatusMessage)"
+}
+if ($expectedThumbprint -and $probeState.SignerCertificate.Thumbprint -ne $expectedThumbprint) {
+    throw "the probe was signed by '$($probeState.SignerCertificate.Subject)', not by the configured certificate"
 }
 Remove-Item $probe -Force
 
