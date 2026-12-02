@@ -161,7 +161,7 @@ pkill -f '/opt/libreoffice1.0/program/soffice.bin' 2>/dev/null || true
 wait "$SOFFICE_PID" 2>/dev/null || true
 SOFFICE_PID=""
 
-grep -E 'resource/vi/LC_MESSAGES/[^"]+\.mo"' "$REPORT_DIR/openat.log" \
+grep -E 'resource/+vi/LC_MESSAGES/[^"]+\.mo"' "$REPORT_DIR/openat.log" \
   | tee "$REPORT_DIR/vi-mo-opened.txt" || true
 
 VI_MO_COUNT="$(wc -l < "$REPORT_DIR/vi-mo-opened.txt")"
