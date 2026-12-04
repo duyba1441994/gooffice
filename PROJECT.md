@@ -5,7 +5,7 @@
 > **20-11-2026 (PC mới GoAI): tích hợp xong nhánh vi-app-names, 5/5 nền tảng xanh** ✅
 > **21-11-2026: acc GitHub chính `duyba144194` bị suspend → mirror tạm sang `duyba1441994/gooffice` (public), 5/5 nền tảng của bản tích hợp ĐỀU XANH** ✅
 > **28-11-2026: 4/4 module ưu tiên trong ảnh GoChat 19-11 dịch xong 100% (cui/sc/svx/sw — patches 0005,0008,0009,0010)** ✅
-> **04-12-2026: build release v1.1.1 trên CI — Linux x64/arm64 + Windows x64/arm64 xanh, đã kiểm tra; macOS chờ runner; phát hành đang chờ chủ acc xác minh email GitHub (push + Actions bị khoá)** ⚠️
+> **04-12-2026: build release v1.1.1 trên CI — Linux x64/arm64 + Windows x64/arm64 xanh, đã kiểm tra, nằm trong draft release (tag v1.1.1 đã push); macOS chưa build được vì GitHub thiếu runner arm64; chưa publish** ⚠️
 
 ## Sự kiện 21-11: suspend + mirror
 
@@ -58,7 +58,10 @@
 - Kiểm tra artifact: meta deb đúng Depends/Recommends cả 2 arch; MSI (cả 2 arch) có `main.xcd` UILocale = `vi` + catalog vi mới (`sc.mo` 6.094 entry) — script chỉ-đọc `GoOffice/tools/msi-check-uilocale.ps1` (đọc cab qua WindowsInstaller COM + `expand.exe`; MSI bản cũ làm đối chứng ra rỗng)
 - **Tarball Linux đổi layout: phẳng `DEBS/` (44 gói)** — giữ `DEBS/` + `langpack-vi/` như cũ thì `apt install ./DEBS/*.deb` báo thiếu phụ thuộc, vì meta giờ cần `libobasis1.0-vi`
 - **macOS chưa build được**: 10 lần liên tiếp `macos-arm64` / `macos-x64-cross` bị GitHub huỷ sau đúng 15 phút chờ — "The job was not acquired by Runner of type hosted even after multiple attempts" + "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times" (sự cố chung của GitHub, nhiều dự án gặp — community #211885, #212069)
-- **Từ ~17:56 (10:56Z) GitHub chặn tài khoản mirror**: mọi run mới chết `startup_failure` trong 4 giây, không tạo job (kể cả dispatch linux-only); `git push` trả 403 **"You must verify your email address"**. Repo vẫn public, token vẫn đọc/ghi API: draft release **v1.1.1** đã tạo (tag `v1.1.1` local → 4775e48) với 8 installer + SHA256SUMS đã upload. Chờ chủ acc xác minh email tại github.com/settings/emails rồi: push tag → build macOS → publish
+- **Từ ~17:56 (10:56Z) GitHub chặn tài khoản mirror**: mọi run mới chết `startup_failure` trong 4 giây, không tạo job (kể cả dispatch linux-only); `git push` trả 403 **"You must verify your email address"**. Repo vẫn public, token vẫn đọc/ghi API: draft release **v1.1.1** đã tạo (tag `v1.1.1` local → 4775e48) với 8 installer + SHA256SUMS đã upload
+- **23:06 (16:06Z) chủ acc xác minh email xong → gỡ chặn**: tag `v1.1.1` đã push (→ 4775e48), main đã push; build riêng macOS (run 47372245619) vẫn **không lấy được runner**: thêm 9 lần nữa bị huỷ sau 15 phút trong 2,5 giờ (tổng ~19 lần/ngày). Đây là sự cố chung của GitHub từ 02-11, chưa có phản hồi chính thức (community #211885, #212069): nhãn arm64 lẫn Intel đều bị, GitHub giới hạn 50 lần rerun mỗi run; kinh nghiệm người dùng là rải các lần thử trong ngày (buổi sáng dễ hơn). Vòng lặp nền tiếp tục thử (tối đa 10 giờ / đến mốc 50)
+- **Lỗi CI phát hiện khi check**: build theo tag (`push: tags`) chưa từng chạy được — `select` ghi danh sách nhiều dòng thẳng vào `$GITHUB_OUTPUT` → "Invalid format" (run theo tag của v1.1.0 và v1.1.1 đều đỏ). Sửa ở 710b841: xuất JSON một dòng + bỏ entry `macos-x64` (runner macos-13 đã retire). Chưa chạy thử thật vì chỉ tag mới mới kích hoạt
+- **Trạng thái tại 01:35 05-12**: release **vẫn là draft** (không hiện với người dùng), 9 asset; chờ chủ acc chọn publish thiếu macOS hay đợi. Publish bằng `GoOffice/tools/publish-release-v111.sh partial` (ghi chú macOS "chưa có") hoặc `full <run-id macOS>` (thêm 6 DMG + tính lại checksum); bộ ghi chú hai bản ở `GoOffice\dist\v1.1.1\RELEASE-NOTES.{partial,full}.md`
 - Kit Ubuntu (`GoOffice\ubuntu-test-kit\`) đã thay tarball v1.1.1 (bản cũ ở `backup\ubuntu-test-kit-v1.1.0\`); `install-gooffice.sh` chấp nhận cả 2 layout; `docs/GTK-UBUNTU-TEST.md` cập nhật lệnh cài mới
 
 
