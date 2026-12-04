@@ -43,7 +43,6 @@ jobs:
         run: |
           ALL='[
             {"platform":"macos-arm64","os":"macos-15","input":"macos-arm64.input"},
-            {"platform":"macos-x64","os":"macos-13","input":"macos-x64.input"},
             {"platform":"linux-arm64","os":"ubuntu-24.04-arm","input":"linux-arm64.input"},
             {"platform":"linux-x64","os":"ubuntu-24.04","input":"linux-x64-ci.input"},
             {"platform":"macos-x64-cross","os":"macos-15","input":"macos-x64-cross.input"},
@@ -51,13 +50,16 @@ jobs:
             {"platform":"win-arm64","os":"windows-2022","input":"win-arm64.input"}
           ]'
           if [ -z "$PLAT_INPUT" ]; then
-            M="$ALL"
+            # tag-triggered builds have no input: $GITHUB_OUTPUT takes one line
+            # per entry, so the multi-line list has to be compacted ("Invalid
+            # format" otherwise — every push of a v* tag used to die here)
+            M=$(echo "$ALL" | jq -c .)
           else
             M=$(echo "$ALL" | jq -c --arg p "$PLAT_INPUT" \
               '[.[] | select(.platform as $x | ($p | split(",") | index($x)))]')
           fi
           if [ "$M" = "[]" ]; then
-            echo "No known platform in '$PLAT_INPUT'. Known: macos-arm64, macos-x64, macos-x64-cross, linux-arm64, linux-x64, win-x64, win-arm64" >&2
+            echo "No known platform in '$PLAT_INPUT'. Known: macos-arm64, macos-x64-cross, linux-arm64, linux-x64, win-x64, win-arm64" >&2
             exit 1
           fi
           echo "Selected: $M" >&2
