@@ -17,10 +17,15 @@
 
 ```bash
 # trong thư mục chứa GoOffice_1.0.0.0_Linux_x86-64_deb.tar.gz
-tar -xzf GoOffice_1.0.0.0_Linux_x86-64_deb.tar.gz   # được DEBS/ + langpack-vi/
-sudo apt-get update && sudo apt-get install -y ./DEBS/*.deb ./langpack-vi/*.deb
+tar -xzf GoOffice_1.0.0.0_Linux_x86-64_deb.tar.gz   # được DEBS/ (44 gói, từ v1.1.1)
+sudo apt-get update && sudo apt-get install -y ./DEBS/*.deb
 bash setup/check-gtk-linux.sh                        # 5 bước tự động
 ```
+
+Từ v1.1.1 gói meta `gooffice1.0` `Depends: libobasis1.0-vi` và `Recommends:
+libobasis1.0-ooofonts`, nên cả 44 gói nằm chung một thư mục — bản cũ tách
+`langpack-vi/` riêng thì lệnh trên sẽ báo thiếu phụ thuộc. UI mặc định là
+tiếng Việt (không cần đổi trong Options).
 
 Lưu ý đường dẫn cài: `/opt/libreoffice1.0/program/` (tên basis nội bộ — không đổi
 theo product name).

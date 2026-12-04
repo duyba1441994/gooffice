@@ -5,6 +5,7 @@
 > **20-11-2026 (PC mới GoAI): tích hợp xong nhánh vi-app-names, 5/5 nền tảng xanh** ✅
 > **21-11-2026: acc GitHub chính `duyba144194` bị suspend → mirror tạm sang `duyba1441994/gooffice` (public), 5/5 nền tảng của bản tích hợp ĐỀU XANH** ✅
 > **28-11-2026: 4/4 module ưu tiên trong ảnh GoChat 19-11 dịch xong 100% (cui/sc/svx/sw — patches 0005,0008,0009,0010)** ✅
+> **04-12-2026: build release v1.1.1 trên CI — Linux x64/arm64 + Windows x64/arm64 xanh, đã kiểm tra; macOS chờ runner; phát hành đang chờ chủ acc xác minh email GitHub (push + Actions bị khoá)** ⚠️
 
 ## Sự kiện 21-11: suspend + mirror
 
@@ -41,6 +42,24 @@
 - **sw (Tài liệu/Writer) — patch 0010** (commit 2cfd0bb, CI 46108700508): 3.274 entry — strings.hrc (kiểu sẵn/UNDO/tooltip lề/in), RID_ATTRIBUTE_NAMES_MAP (tên thuộc tính introspection), dialog lớn (TOC/chỉ mục, thuật sĩ trộn thư 8 trang, phong bì/nhãn, chân chú/cuối chú, khung, số trang, hình mờ, lưới CJK), navigator, 5 biến thể notebookbar; 664 fuzzy cleared; 10 entry plural nplurals=1 fix msgstr[0] bằng text-level patch
 - Cả hai: surgical diff pure LF 0 BOM, verify chuỗi 0001→0010 apply sạch từ pristine tag, hash cây cuối trùng file nguồn (sw: 599cbab4)
 - **Tổng từ ảnh GoChat 19-11: 4/4 module ưu tiên XONG** (cui 582→0, sc 3.004→0, svx 1.816→284 giữ chủ đích, sw 3.284→0) — UI tiếng Việt giờ trọn vẹn ở mọi nơi người dùng gặp. Còn: nhóm module nhỏ (~2.708: dbaccess/filter/svtools/sd/starmath...) + emoji (1.318, cuối danh sách)
+
+## 2-12: gói meta deb kéo theo gói tiếng Việt + phông — patch 0029, 0030
+
+- Triệu chứng: cài lẻ gói meta `gooffice1.0_*.deb` ra UI tiếng Anh + thiếu phông. Depends sinh ở `setup_native/source/packinfo/packinfo_brand.txt` (block `gid_Module_Root_Brand`, khóa `requires`); epm 3.7 (`deb.c`) chỉ viết Depends/Conflicts/Replaces/Provides — không có Recommends
+- **Patch 0029** (UILocale=vi mặc định, giữ nguyên) + **patch 0030**: thêm `%BASISPACKAGEPREFIX%PRODUCTVERSION-vi` vào `requires` của gói meta → `Depends: … libobasis1.0-vi (>= 1.0.0.0), libobasis1.0-vi (<= 1.0.0.0-1)`. Mô phỏng trước bằng chính parser của LO (`installer::packagelist` + `installer::epmfile`, script `GoOffice/tools/simulate-meta-requires.pl`)
+- **Recommends**: hậu xử lý sau đóng gói bằng `dpkg-deb -R` / `-b --root-owner-group` (`scripts/deb-set-recommends.sh`) — dư về mặt kỹ thuật (core đã Depends ooofonts) nhưng đúng yêu cầu
+- **Nghiệm thu tự động trong CI** (`scripts/verify-deb-meta-vi.sh`, mọi job `linux-*`): `dpkg-deb -f` → repo apt local + `apt-get install -s` → cài thật CHỈ gói meta → mở bằng profile trắng dưới `LANG=C.UTF-8` (Xvfb) → strace đếm catalog `.mo` tiếng Việt + ảnh Start Center + OCR (artifact `verify-<platform>`). Lần chạy đầu đỏ chỉ vì regex: LO mở `resource//vi/LC_MESSAGES/` (2 dấu `/`)
+- **Bài học (ghi thêm)**: (a) cài riêng gói meta vẫn KHÔNG có ứng dụng — `swlo`/`sclo` nằm ở `libobasis1.0-writer`/`-calc`; fix này bảo đảm tiếng Việt + phông đi theo meta; (b) ngoài Windows, instsetoo luôn đóng gói `openoffice` cho en-US + `ooolangpack <lang>` riêng (`CustomTarget_install.mk`) → DMG macOS chính chỉ có en-US, tiếng Việt nằm trong `…_langpack_vi.dmg` (app "GoOffice Language Pack"); (c) watcher CI không được phụ thuộc `jq` standalone trên PC này (chỉ có `--jq` của gh) và phải chạy trong repo hoặc dùng `-R` — vòng lặp đầu tiên lặp vô hạn vì biến rỗng
+- Commit 5f7853d + 4775e48, gộp main; CI linux-x64 xanh (run 46870076122, 16 phút nhờ ccache)
+
+## 4-12: Release v1.1.1 — build 4/6 nền tảng, phát hành đang bị khoá
+
+- Build mọi nền tảng từ main @ 4775e48 (run 47261965548): linux-x64 23 phút, linux-arm64 2h13, win-x64 2h25, win-arm64 4h24 — **4/4 xanh**, bước nghiệm thu Linux pass trên cả amd64 và arm64. Dispatch tường minh 6 platform (để trống sẽ kèm `macos-x64` trên runner macos-13 đã nghỉ)
+- Kiểm tra artifact: meta deb đúng Depends/Recommends cả 2 arch; MSI (cả 2 arch) có `main.xcd` UILocale = `vi` + catalog vi mới (`sc.mo` 6.094 entry) — script chỉ-đọc `GoOffice/tools/msi-check-uilocale.ps1` (đọc cab qua WindowsInstaller COM + `expand.exe`; MSI bản cũ làm đối chứng ra rỗng)
+- **Tarball Linux đổi layout: phẳng `DEBS/` (44 gói)** — giữ `DEBS/` + `langpack-vi/` như cũ thì `apt install ./DEBS/*.deb` báo thiếu phụ thuộc, vì meta giờ cần `libobasis1.0-vi`
+- **macOS chưa build được**: 10 lần liên tiếp `macos-arm64` / `macos-x64-cross` bị GitHub huỷ sau đúng 15 phút chờ — "The job was not acquired by Runner of type hosted even after multiple attempts" + "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times" (sự cố chung của GitHub, nhiều dự án gặp — community #211885, #212069)
+- **Từ ~17:56 (10:56Z) GitHub chặn tài khoản mirror**: mọi run mới chết `startup_failure` trong 4 giây, không tạo job (kể cả dispatch linux-only); `git push` trả 403 **"You must verify your email address"**. Repo vẫn public, token vẫn đọc/ghi API: draft release **v1.1.1** đã tạo (tag `v1.1.1` local → 4775e48) với 8 installer + SHA256SUMS đã upload. Chờ chủ acc xác minh email tại github.com/settings/emails rồi: push tag → build macOS → publish
+- Kit Ubuntu (`GoOffice\ubuntu-test-kit\`) đã thay tarball v1.1.1 (bản cũ ở `backup\ubuntu-test-kit-v1.1.0\`); `install-gooffice.sh` chấp nhận cả 2 layout; `docs/GTK-UBUNTU-TEST.md` cập nhật lệnh cài mới
 
 
 
