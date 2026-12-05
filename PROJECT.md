@@ -5,7 +5,7 @@
 > **20-11-2026 (PC mới GoAI): tích hợp xong nhánh vi-app-names, 5/5 nền tảng xanh** ✅
 > **21-11-2026: acc GitHub chính `duyba144194` bị suspend → mirror tạm sang `duyba1441994/gooffice` (public), 5/5 nền tảng của bản tích hợp ĐỀU XANH** ✅
 > **28-11-2026: 4/4 module ưu tiên trong ảnh GoChat 19-11 dịch xong 100% (cui/sc/svx/sw — patches 0005,0008,0009,0010)** ✅
-> **04-12-2026: build release v1.1.1 trên CI — Linux x64/arm64 + Windows x64/arm64 xanh, đã kiểm tra, nằm trong draft release (tag v1.1.1 đã push); macOS chưa build được vì GitHub thiếu runner arm64; chưa publish** ⚠️
+> **05-12-2026: Release v1.1.1 đã phát hành — Latest, 15 asset, 6/6 nền tảng build xanh và được kiểm tra (giao diện tiếng Việt mặc định, đủ bản dịch mới, gói meta deb kéo theo tiếng Việt + phông)** ✅
 
 ## Sự kiện 21-11: suspend + mirror
 
@@ -52,7 +52,7 @@
 - **Bài học (ghi thêm)**: (a) cài riêng gói meta vẫn KHÔNG có ứng dụng — `swlo`/`sclo` nằm ở `libobasis1.0-writer`/`-calc`; fix này bảo đảm tiếng Việt + phông đi theo meta; (b) ngoài Windows, instsetoo luôn đóng gói `openoffice` cho en-US + `ooolangpack <lang>` riêng (`CustomTarget_install.mk`) → DMG macOS chính chỉ có en-US, tiếng Việt nằm trong `…_langpack_vi.dmg` (app "GoOffice Language Pack"); (c) watcher CI không được phụ thuộc `jq` standalone trên PC này (chỉ có `--jq` của gh) và phải chạy trong repo hoặc dùng `-R` — vòng lặp đầu tiên lặp vô hạn vì biến rỗng
 - Commit 5f7853d + 4775e48, gộp main; CI linux-x64 xanh (run 46870076122, 16 phút nhờ ccache)
 
-## 4-12: Release v1.1.1 — build 4/6 nền tảng, phát hành đang bị khoá
+## 4-12 → 05-12: Release v1.1.1 — build 6 nền tảng, phát hành 10:28 ngày 05-12
 
 - Build mọi nền tảng từ main @ 4775e48 (run 47261965548): linux-x64 23 phút, linux-arm64 2h13, win-x64 2h25, win-arm64 4h24 — **4/4 xanh**, bước nghiệm thu Linux pass trên cả amd64 và arm64. Dispatch tường minh 6 platform (để trống sẽ kèm `macos-x64` trên runner macos-13 đã nghỉ)
 - Kiểm tra artifact: meta deb đúng Depends/Recommends cả 2 arch; MSI (cả 2 arch) có `main.xcd` UILocale = `vi` + catalog vi mới (`sc.mo` 6.094 entry) — script chỉ-đọc `GoOffice/tools/msi-check-uilocale.ps1` (đọc cab qua WindowsInstaller COM + `expand.exe`; MSI bản cũ làm đối chứng ra rỗng)
@@ -61,7 +61,10 @@
 - **Từ ~17:56 (10:56Z) GitHub chặn tài khoản mirror**: mọi run mới chết `startup_failure` trong 4 giây, không tạo job (kể cả dispatch linux-only); `git push` trả 403 **"You must verify your email address"**. Repo vẫn public, token vẫn đọc/ghi API: draft release **v1.1.1** đã tạo (tag `v1.1.1` local → 4775e48) với 8 installer + SHA256SUMS đã upload
 - **23:06 (16:06Z) chủ acc xác minh email xong → gỡ chặn**: tag `v1.1.1` đã push (→ 4775e48), main đã push; build riêng macOS (run 47372245619) vẫn **không lấy được runner**: thêm 9 lần nữa bị huỷ sau 15 phút trong 2,5 giờ (tổng ~19 lần/ngày). Đây là sự cố chung của GitHub từ 02-11, chưa có phản hồi chính thức (community #211885, #212069): nhãn arm64 lẫn Intel đều bị, GitHub giới hạn 50 lần rerun mỗi run; kinh nghiệm người dùng là rải các lần thử trong ngày (buổi sáng dễ hơn). Vòng lặp nền tiếp tục thử (tối đa 10 giờ / đến mốc 50)
 - **Lỗi CI phát hiện khi check**: build theo tag (`push: tags`) chưa từng chạy được — `select` ghi danh sách nhiều dòng thẳng vào `$GITHUB_OUTPUT` → "Invalid format" (run theo tag của v1.1.0 và v1.1.1 đều đỏ). Sửa ở 710b841: xuất JSON một dòng + bỏ entry `macos-x64` (runner macos-13 đã retire). Chưa chạy thử thật vì chỉ tag mới mới kích hoạt
-- **Trạng thái tại 01:35 05-12**: release **vẫn là draft** (không hiện với người dùng), 9 asset; chờ chủ acc chọn publish thiếu macOS hay đợi. Publish bằng `GoOffice/tools/publish-release-v111.sh partial` (ghi chú macOS "chưa có") hoặc `full <run-id macOS>` (thêm 6 DMG + tính lại checksum); bộ ghi chú hai bản ở `GoOffice\dist\v1.1.1\RELEASE-NOTES.{partial,full}.md`
+- **05:21 (22:21Z) lần thử thứ 20 lấy được runner arm64** — macOS xanh lúc 10:08 05/12 (macos-arm64 3h29, macos-x64-cross 4h47; run 47372245619)
+- **Xác minh DMG macOS trên runner macOS** — workflow mới `.github/workflows/verify-macos-dmg.yml` (a5a660b, sửa 10c212b + b50e6ac; dispatch với `run_id` của build): `hdiutil verify` (checksum VALID), kiến trúc `soffice` (`x86_64` / `arm64`), `main.xcd` UILocale = `vi`, chạy headless in ra `GoOffice 1.0.0.0`, language pack có 32 catalog vi (`sc.mo` 726.698 B — trùng kích thước catalog trong MSI Windows) + `registry_vi.xcd`. PASS cả 2 arch (run 47473158556)
+- **Bài học (ghi thêm)**: (d) bundle macOS dồn `share/` thẳng vào `Contents/Resources/` (`registry/`, `config/`, `resource/`…) — đừng đoán đường dẫn, dùng `find`; (e) trong bash `$ARCH_langpack_vi` là MỘT tên biến → `${ARCH}_langpack_vi`; (f) DMG của LO nén lzfse (chunk UDIF `0x80000007`), không giải mã được trên Windows — việc kiểm tra nội dung phải làm trên runner macOS; (g) job ngắn (~2 phút) lấy được runner macOS ngay ở lúc job build 4 giờ phải chờ cả chục lần — khi thiếu runner, tách bước nghiệm thu ra job ngắn riêng
+- **PUBLISHED 10:28:50 05/12 (03:28Z)**: **github.com/duyba1441994/gooffice/releases/tag/v1.1.1** — Latest, 15 asset (2 tarball Linux + 6 MSI + 6 DMG + SHA256SUMS.txt 14 dòng), tag `v1.1.1` → 4775e48. Kiểm tra từ ngoài (không đăng nhập): trang HTTP 200, SHA256SUMS trùng bản staged, tải 1 asset công khai ra hash khớp. Tool ở `GoOffice/tools/`: `stage-release-v111.sh`, `publish-release-v111.sh`, `msi-check-uilocale.ps1`, `dmg-tables.py`/`dmg-inspect.py` (chỉ đọc cấu trúc UDIF)
 - Kit Ubuntu (`GoOffice\ubuntu-test-kit\`) đã thay tarball v1.1.1 (bản cũ ở `backup\ubuntu-test-kit-v1.1.0\`); `install-gooffice.sh` chấp nhận cả 2 layout; `docs/GTK-UBUNTU-TEST.md` cập nhật lệnh cài mới
 
 
