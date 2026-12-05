@@ -1,0 +1,130 @@
+name: Verify macOS DMGs
+
+# Mounts the macOS DMGs produced by a "Build GoOffice" run and checks what the
+# Linux/Windows checks already cover for their installers: the image is intact,
+# the app has the right architecture, the default UI language baked into
+# main.xcd is Vietnamese and the language pack really carries the Vietnamese
+# catalogs (on macOS they are not part of the main DMG).
+#
+# Dispatch with the run id of the "Build GoOffice" run to inspect.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id of the "Build GoOffice" run whose macOS artifacts should be verified'
+        required: true
+
+# downloading artifacts of another run needs actions:read
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    name: verify-macos-${{ matrix.arch }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            arch: aarch64
+            lipo: arm64
+          - platform: macos-x64-cross
+            arch: x86-64
+            lipo: x86_64
+    steps:
+      - name: Download DMGs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.run_id }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n "GoOffice-$PLATFORM" -D "$RUNNER_TEMP/dmg"
+          ls -la "$RUNNER_TEMP/dmg"
+
+      - name: Verify main DMG (integrity, architecture, default UI language, launch)
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          LIPO: ${{ matrix.lipo }}
+        run: |
+          set -euo pipefail
+          MAIN="$RUNNER_TEMP/dmg/GoOffice_1.0.0.0_MacOS_$ARCH.dmg"
+          MNT="$RUNNER_TEMP/mnt-main"
+          mkdir -p "$MNT"
+
+          echo "--- hdiutil verify"
+          hdiutil verify "$MAIN"
+
+          echo "--- mount"
+          hdiutil attach -nobrowse -quiet -readonly -mountpoint "$MNT" "$MAIN"
+          APP="$MNT/GoOffice.app"
+          test -x "$APP/Contents/MacOS/soffice"
+
+          echo "--- architecture"
+          ARCHS="$(lipo -archs "$APP/Contents/MacOS/soffice")"
+          echo "soffice archs: $ARCHS"
+          [ "$ARCHS" = "$LIPO" ]
+
+          echo "--- default UI language in main.xcd"
+          python3 - "$APP/Contents/Resources/share/registry/main.xcd" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          prop = re.search(r'<prop oor:name="UILocale"[^>]*>(?s:(.*?))</prop>', text)
+          if not prop:
+              sys.exit("FAIL: UILocale property not found in main.xcd")
+          val = re.search(r"<value([^>]*?)(/>|>([^<]*)</value>)", prop.group(1))
+          ui = "" if val.group(2) == "/>" else val.group(3).strip()
+          print(f"main.xcd UILocale default = {ui!r}")
+          if ui != "vi":
+              sys.exit("FAIL: expected the Vietnamese UI language as default")
+          PY
+
+          echo "--- no Vietnamese catalogs in the main image (they ship in the language pack)"
+          if [ -d "$APP/Contents/Resources/resource/vi/LC_MESSAGES" ]; then
+            echo "note: $(ls "$APP/Contents/Resources/resource/vi/LC_MESSAGES" | wc -l | tr -d ' ') vi catalogs found in the main image"
+          else
+            echo "none (expected)"
+          fi
+
+          echo "--- headless launch"
+          "$APP/Contents/MacOS/soffice" --headless --norestore \
+            "-env:UserInstallation=file://$RUNNER_TEMP/profile-main" --version
+
+          hdiutil detach "$MNT" -quiet
+
+      - name: Verify language pack DMG (Vietnamese catalogs)
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          LANGPACK="$RUNNER_TEMP/dmg/GoOffice_1.0.0.0_MacOS_$ARCH_langpack_vi.dmg"
+          MNT="$RUNNER_TEMP/mnt-lang"
+          mkdir -p "$MNT"
+
+          echo "--- hdiutil verify"
+          hdiutil verify "$LANGPACK"
+
+          hdiutil attach -nobrowse -quiet -readonly -mountpoint "$MNT" "$LANGPACK"
+          echo "--- language pack layout"
+          find "$MNT" -maxdepth 4 -not -name '.*' | head -20
+          PAYLOAD="$(find "$MNT" -name tarball.tar.bz2 | head -1)"
+          test -n "$PAYLOAD"
+
+          mkdir -p "$RUNNER_TEMP/lp"
+          tar -xjf "$PAYLOAD" -C "$RUNNER_TEMP/lp"
+          RES="$(find "$RUNNER_TEMP/lp" -type d -name Resources | head -1)"
+          MO="$(ls "$RES/resource/vi/LC_MESSAGES"/*.mo | wc -l | tr -d ' ')"
+          echo "Vietnamese UI catalogs in the language pack: $MO"
+          [ "$MO" -ge 30 ]
+          ls -la "$RES/resource/vi/LC_MESSAGES/sc.mo" "$RES/resource/vi/LC_MESSAGES/sw.mo" "$RES/resource/vi/LC_MESSAGES/svx.mo"
+          ls "$RES/share/registry"
+          test -f "$RES/share/registry/res/registry_vi.xcd"
+
+          hdiutil detach "$MNT" -quiet
+          echo "PASS: language pack carries the Vietnamese UI"
