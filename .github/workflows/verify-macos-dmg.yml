@@ -109,7 +109,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          LANGPACK="$RUNNER_TEMP/dmg/GoOffice_1.0.0.0_MacOS_$ARCH_langpack_vi.dmg"
+          LANGPACK="$RUNNER_TEMP/dmg/GoOffice_1.0.0.0_MacOS_${ARCH}_langpack_vi.dmg"
           MNT="$RUNNER_TEMP/mnt-lang"
           mkdir -p "$MNT"
 
